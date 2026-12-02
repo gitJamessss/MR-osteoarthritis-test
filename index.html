@@ -23,14 +23,16 @@
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
-  #sceneryBtn {
-    pointer-events: auto;
+  .controls {
+    display: flex; gap: 10px; align-items: center; pointer-events: auto;
+  }
+  .ctrl-btn {
     padding: 8px 14px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.45);
     background: rgba(15, 23, 42, 0.78); color: #f8fafc;
     font-size: 13px; font-weight: 600; cursor: pointer;
     backdrop-filter: blur(6px); transition: transform 0.15s ease, background 0.15s ease;
   }
-  #sceneryBtn:hover { background: rgba(30, 41, 59, 0.92); transform: scale(1.03); }
+  .ctrl-btn:hover { background: rgba(30, 41, 59, 0.92); transform: scale(1.03); }
   #debug {
     position: absolute; bottom: 0; left: 0; right: 0;
     padding: 8px 14px; background: rgba(5,10,20,0.82);
@@ -41,7 +43,10 @@
 <body>
 <div id="overlay">
   <h1><span>🌸</span><span class="title-text">Osteoarthritis Rehabilitation</span></h1>
-  <button id="sceneryBtn">🗻 Scenery: Mt. Fuji (8K)</button>
+  <div class="controls">
+    <button id="soundBtn" class="ctrl-btn">🔊 Sound: ON</button>
+    <button id="sceneryBtn" class="ctrl-btn">🗻 Scenery: Mt. Fuji (8K)</button>
+  </div>
 </div>
 <div id="debug"></div>
 
@@ -51,15 +56,13 @@ import { VRButton } from "https://unpkg.com/three@0.165.0/examples/jsm/webxr/VRB
 
 const debugEl = document.getElementById('debug');
 const sceneryBtn = document.getElementById('sceneryBtn');
+const soundBtn = document.getElementById('soundBtn');
 function logDebug(msg) {
   console.log(msg);
   debugEl.textContent = msg;
 }
 
 logDebug("Secure context (HTTPS): " + window.isSecureContext);
-if (!window.isSecureContext) {
-  logDebug("WARNING: WebXR requires HTTPS or localhost.");
-}
 if (!('xr' in navigator)) {
   logDebug("navigator.xr not found - use Quest Browser.");
 } else {
@@ -67,6 +70,101 @@ if (!('xr' in navigator)) {
     .then(supported => logDebug("Meta Quest WebXR Ready: " + supported))
     .catch(err => logDebug("XR support check error: " + err));
 }
+
+// =========================================================================
+// WEB AUDIO ENGINE: RELAXING JAPANESE AMBIENT BGM + CORRECTNESS CHIMES
+// (Zero external MP3s — works offline & instantly on Meta Quest 3)
+// =========================================================================
+let audioCtx = null;
+let bgmTimer = null;
+let soundEnabled = true;
+
+// Gentle Japanese Yo-scale pentatonic frequencies (D4, E4, G4, A4, B4, D5, E5)
+const PENTATONIC = [293.66, 329.63, 392.00, 440.00, 493.88, 587.33, 659.25];
+let noteStep = 0;
+
+function initAudio() {
+  if (!soundEnabled) return;
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    audioCtx = new AudioContextClass();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+  startBGM();
+}
+
+function playSoftNote(freq, duration = 2.4, volume = 0.045, type = 'sine', delay = 0) {
+  if (!audioCtx || !soundEnabled) return;
+  const now = audioCtx.currentTime + delay;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(volume, now + 0.06);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.05);
+}
+
+function startBGM() {
+  if (bgmTimer || !soundEnabled) return;
+  const melodyPattern = [0, 2, 3, 5, 4, 3, 2, 1, 0, 3, 5, 6, 5, 3, 2, 0];
+  bgmTimer = setInterval(() => {
+    if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+    const freq = PENTATONIC[melodyPattern[noteStep % melodyPattern.length]];
+    playSoftNote(freq, 2.8, 0.038, 'sine', 0);
+    if (noteStep % 4 === 0) {
+      playSoftNote(freq * 0.5, 4.2, 0.025, 'triangle', 0.05);
+    }
+    noteStep++;
+  }, 1500);
+}
+
+function stopBGM() {
+  if (bgmTimer) {
+    clearInterval(bgmTimer);
+    bgmTimer = null;
+  }
+}
+
+// Rewarding audio cue when user enters CORRECT ALIGNMENT
+function playCorrectChime() {
+  if (!soundEnabled) return;
+  initAudio();
+  playSoftNote(523.25, 0.45, 0.12, 'sine', 0.0);    // C5
+  playSoftNote(783.99, 0.65, 0.13, 'sine', 0.11);   // G5
+}
+
+// Celebratory audio cue when 4s isometric hold finishes while aligned
+function playHoldCompleteCue() {
+  if (!soundEnabled) return;
+  initAudio();
+  playSoftNote(523.25, 0.55, 0.12, 'triangle', 0.0);  // C5
+  playSoftNote(659.25, 0.55, 0.12, 'triangle', 0.10); // E5
+  playSoftNote(783.99, 0.85, 0.14, 'sine', 0.20);     // G5
+  playSoftNote(1046.5, 1.00, 0.11, 'sine', 0.30);     // C6
+}
+
+soundBtn.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  soundBtn.textContent = soundEnabled ? "🔊 Sound: ON" : "🔇 Sound: OFF";
+  if (soundEnabled) {
+    initAudio();
+  } else {
+    stopBGM();
+  }
+});
+
+// Unlock audio on first user click/tap (including Enter VR)
+window.addEventListener('pointerdown', () => {
+  if (soundEnabled) initAudio();
+}, { once: true });
 
 // =========================================================================
 // QUEST 3 NATIVE WEBGL2 CONFIGURATION (90 FPS)
@@ -92,7 +190,10 @@ renderer.xr.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 document.body.appendChild(renderer.domElement);
-document.body.appendChild(VRButton.createButton(renderer));
+
+const vrButton = VRButton.createButton(renderer);
+vrButton.addEventListener('click', () => { if (soundEnabled) initAudio(); });
+document.body.appendChild(vrButton);
 
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
@@ -106,7 +207,7 @@ canvas.addEventListener('webglcontextrestored', () => {
 
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 220);
 camera.position.set(0, 1.4, 0.3);
 
 // =========================================================================
@@ -125,7 +226,6 @@ scene.add(sunLight);
 const fujiGroup = new THREE.Group();
 scene.add(fujiGroup);
 
-// Bright alpine sky dome behind the panorama
 function createAlpineSkyTexture() {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 512;
@@ -142,26 +242,21 @@ function createAlpineSkyTexture() {
 const fujiSkyTex = new THREE.CanvasTexture(createAlpineSkyTexture());
 fujiSkyTex.colorSpace = THREE.SRGBColorSpace;
 const fujiSkyDome = new THREE.Mesh(
-  new THREE.SphereGeometry(110, 24, 16),
+  new THREE.SphereGeometry(115, 24, 16),
   new THREE.MeshBasicMaterial({ map: fujiSkyTex, side: THREE.BackSide })
 );
 fujiGroup.add(fujiSkyDome);
 
-// Real 8K Mount Fuji Lake Kawaguchi Photo Panorama (Wikimedia Commons, 12770x4127 -> 7680px 8K)
 const maxTexSize = renderer.capabilities.maxTextureSize || 4096;
 const targetWidth = Math.min(7680, maxTexSize);
 const FUJI_8K_URL = `https://commons.wikimedia.org/wiki/Special:FilePath/Lake_Kawaguchi_Panorama.jpg?width=${targetWidth}`;
 
-const fujiPanoMat = new THREE.MeshBasicMaterial({
-  color: 0xffffff,
-  side: THREE.BackSide
-});
+const fujiPanoMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
 const fujiPanoCylinder = new THREE.Mesh(
-  new THREE.CylinderGeometry(82, 82, 52, 64, 1, true),
+  new THREE.CylinderGeometry(84, 84, 54, 64, 1, true),
   fujiPanoMat
 );
 fujiPanoCylinder.position.set(0, 14, 0);
-// Rotate so Mount Fuji peak sits directly in front of the seated user
 fujiPanoCylinder.rotation.y = Math.PI * 0.55;
 fujiGroup.add(fujiPanoCylinder);
 
@@ -178,12 +273,9 @@ texLoader.load(
     logDebug(`Loaded real Mount Fuji panorama (${targetWidth}px)`);
   },
   undefined,
-  () => {
-    logDebug("Offline or blocked image: showing alpine sky fallback.");
-  }
+  () => { logDebug("Offline or blocked image: showing alpine sky fallback."); }
 );
 
-// Calm Lake Kawaguchi water surface
 const lakeWater = new THREE.Mesh(
   new THREE.PlaneGeometry(160, 100),
   new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
@@ -193,7 +285,7 @@ lakeWater.position.set(0, -0.08, -32);
 fujiGroup.add(lakeWater);
 
 // =========================================================================
-// SCENERY 2: TOKYO SAKURA SUMIDA PARK (ORIGINAL TWILIGHT SCENE)
+// SCENERY 2: TOKYO SAKURA SUMIDA PARK (TWILIGHT)
 // =========================================================================
 const tokyoGroup = new THREE.Group();
 tokyoGroup.visible = false;
@@ -204,7 +296,6 @@ function createTokyoSakura4KSkybox() {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d');
-
   const grad = ctx.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0.0, '#0a1128');
   grad.addColorStop(0.32, '#1e2448');
@@ -217,47 +308,25 @@ function createTokyoSakura4KSkybox() {
   grad.addColorStop(1.0, '#09111e');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
-
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   for (let i = 0; i < 220; i++) {
-    const sx = Math.random() * w;
-    const sy = Math.random() * (h * 0.45);
-    const r = Math.random() * 2.0;
-    ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(Math.random() * w, Math.random() * (h * 0.45), Math.random() * 2.0, 0, Math.PI * 2); ctx.fill();
   }
-
   const horizonY = h * 0.78;
-  const skytreeX = w * 0.72;
-  const skytreeBaseY = horizonY;
-  const skytreeTotalH = 750;
-  const baseW = 120, neckW = 28;
-
-  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 4;
-  ctx.fillStyle = 'rgba(241,245,249,0.92)';
-  ctx.beginPath();
-  ctx.moveTo(skytreeX - baseW / 2, skytreeBaseY);
-  ctx.lineTo(skytreeX - neckW / 2, skytreeBaseY - skytreeTotalH * 0.85);
-  ctx.lineTo(skytreeX + neckW / 2, skytreeBaseY - skytreeTotalH * 0.85);
-  ctx.lineTo(skytreeX + baseW / 2, skytreeBaseY);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
-
   const riverGrad = ctx.createLinearGradient(0, horizonY, 0, h);
   riverGrad.addColorStop(0.0, '#1a233a');
   riverGrad.addColorStop(0.5, '#2e1d3b');
   riverGrad.addColorStop(1.0, '#0b1329');
   ctx.fillStyle = riverGrad;
   ctx.fillRect(0, horizonY, w, h - horizonY);
-
   return c;
 }
-
 const skyTexture = new THREE.CanvasTexture(createTokyoSakura4KSkybox());
 skyTexture.colorSpace = THREE.SRGBColorSpace;
-const skyDome = new THREE.Mesh(
+tokyoGroup.add(new THREE.Mesh(
   new THREE.SphereGeometry(85, 32, 24),
   new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide })
-);
-tokyoGroup.add(skyDome);
+));
 
 function createRiverTexture() {
   const s = 512;
@@ -266,9 +335,7 @@ function createRiverTexture() {
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#101a2e'; ctx.fillRect(0, 0, s, s);
   for (let i = 0; i < 350; i++) {
-    const y = Math.random() * s;
-    const len = 30 + Math.random() * 80;
-    const x = Math.random() * s;
+    const y = Math.random() * s, len = 30 + Math.random() * 80, x = Math.random() * s;
     ctx.strokeStyle = Math.random() > 0.45 ? 'rgba(244, 114, 182, 0.22)' : 'rgba(125, 211, 252, 0.16)';
     ctx.lineWidth = 1 + Math.random() * 2;
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
@@ -286,7 +353,6 @@ river.rotation.x = -Math.PI / 2;
 river.position.set(0, -0.06, -18);
 tokyoGroup.add(river);
 
-// Scenery Toggle Button
 let isFujiScenery = true;
 sceneryBtn.addEventListener('click', () => {
   isFujiScenery = !isFujiScenery;
@@ -296,7 +362,7 @@ sceneryBtn.addEventListener('click', () => {
 });
 
 // =========================================================================
-// SHARED FOREGROUND: WOODEN VIEWING DECK, RAILING, SAKURA & PETALS
+// RICH JAPANESE FOREGROUND: DECK, TORII GATE, LANTERNS, TEA TABLE, SHIBA INU
 // =========================================================================
 function createJapaneseParkDeckTexture() {
   const s = 512;
@@ -304,7 +370,6 @@ function createJapaneseParkDeckTexture() {
   c.width = s; c.height = s;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#7c5c43'; ctx.fillRect(0, 0, s, s);
-
   ctx.fillStyle = 'rgba(0,0,0,0.1)';
   for (let i = 0; i < 1500; i++) {
     ctx.fillRect(Math.random() * s, Math.random() * s, Math.random() * 40 + 10, 1.5);
@@ -313,18 +378,15 @@ function createJapaneseParkDeckTexture() {
   for (let y = 0; y <= s; y += 48) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke();
   }
-  for (let p = 0; p < 70; p++) {
-    const px = Math.random() * s, py = Math.random() * s;
+  for (let p = 0; p < 80; p++) {
     ctx.fillStyle = '#fbcfe8';
-    ctx.beginPath(); ctx.ellipse(px, py, 4, 2.5, Math.random() * Math.PI, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(Math.random() * s, Math.random() * s, 4, 2.5, Math.random() * Math.PI, 0, Math.PI * 2); ctx.fill();
   }
   return c;
 }
-
 const deckTexture = new THREE.CanvasTexture(createJapaneseParkDeckTexture());
 deckTexture.wrapS = deckTexture.wrapT = THREE.RepeatWrapping;
 deckTexture.repeat.set(5, 5);
-
 const parkDeck = new THREE.Mesh(
   new THREE.BoxGeometry(16, 0.35, 10),
   new THREE.MeshBasicMaterial({ map: deckTexture })
@@ -347,6 +409,145 @@ for (let rx = -7.6; rx <= 7.6; rx += 0.45) {
 }
 scene.add(railingGroup);
 
+function createToriiGate(x, z, scale = 1.0) {
+  const g = new THREE.Group();
+  const redMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+  const darkMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+
+  const leftPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 3.6, 10), redMat);
+  leftPillar.position.set(-1.7, 1.8, 0);
+  const rightPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 3.6, 10), redMat);
+  rightPillar.position.set(1.7, 1.8, 0);
+
+  const leftBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.45, 10), darkMat);
+  leftBase.position.set(-1.7, 0.22, 0);
+  const rightBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.45, 10), darkMat);
+  rightBase.position.set(1.7, 0.22, 0);
+
+  const lowerBeam = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.18, 0.18), redMat);
+  lowerBeam.position.set(0, 2.95, 0);
+
+  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.24, 0.26), redMat);
+  topBeam.position.set(0, 3.65, 0);
+  const topCap = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 0.30), darkMat);
+  topCap.position.set(0, 3.82, 0);
+
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 0.12), darkMat);
+  plaque.position.set(0, 3.30, 0.08);
+
+  g.add(leftPillar, rightPillar, leftBase, rightBase, lowerBeam, topBeam, topCap, plaque);
+  g.position.set(x, 0, z);
+  g.scale.setScalar(scale);
+  return g;
+}
+scene.add(createToriiGate(0, -7.2, 1.05));
+
+const lanterns = [];
+function createHangingLantern(x, y, z, colorHex) {
+  const g = new THREE.Group();
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.4, 6), new THREE.MeshBasicMaterial({ color: 0x1e293b }));
+  cord.position.y = 0.2;
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: colorHex }));
+  body.scale.set(0.85, 1.25, 0.85);
+  const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.04, 8), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+  capTop.position.y = 0.19;
+  const capBot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.04, 8), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+  capBot.position.y = -0.19;
+  g.add(cord, body, capTop, capBot);
+  g.position.set(x, y, z);
+  scene.add(g);
+  lanterns.push({ group: g, phase: Math.random() * Math.PI * 2 });
+}
+createHangingLantern(-3.2, 2.55, -3.5, 0xfef08a);
+createHangingLantern(-1.8, 2.75, -4.8, 0xf472b6);
+createHangingLantern(1.8, 2.75, -4.8, 0xf472b6);
+createHangingLantern(3.2, 2.55, -3.5, 0xfef08a);
+
+function createTeaTable(x, z) {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshBasicMaterial({ color: 0x5c3a21 });
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.06, 0.55), woodMat);
+  top.position.y = 0.42;
+  g.add(top);
+  [[-0.35, -0.22], [0.35, -0.22], [-0.35, 0.22], [0.35, 0.22]].forEach(([lx, lz]) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.06), woodMat);
+    leg.position.set(lx, 0.21, lz);
+    g.add(leg);
+  });
+  const pot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), new THREE.MeshBasicMaterial({ color: 0x1e293b }));
+  pot.scale.set(1, 0.8, 1); pot.position.set(-0.12, 0.50, 0);
+  g.add(pot);
+  const cupMat = new THREE.MeshBasicMaterial({ color: 0x86efac });
+  const cup1 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.032, 0.07, 8), cupMat);
+  cup1.position.set(0.14, 0.485, 0.08);
+  const cup2 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.032, 0.07, 8), cupMat);
+  cup2.position.set(0.18, 0.485, -0.09);
+  g.add(cup1, cup2);
+  g.position.set(x, 0, z);
+  g.rotation.y = 0.35;
+  return g;
+}
+scene.add(createTeaTable(-1.85, -1.65));
+
+const shibaGroup = new THREE.Group();
+const shibaFur = new THREE.MeshBasicMaterial({ color: 0xea9a48 });
+const shibaCream = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+const shibaDark = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+
+const shibaBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.40), shibaFur);
+shibaBody.position.set(0, 0.24, 0);
+const shibaChest = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.20, 0.12), shibaCream);
+shibaChest.position.set(0, 0.24, 0.18);
+const shibaHead = new THREE.Group();
+shibaHead.position.set(0, 0.46, 0.18);
+const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), shibaFur);
+const snout = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, 0.10), shibaCream);
+snout.position.set(0, -0.03, 0.12);
+const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), shibaDark);
+nose.position.set(0, -0.01, 0.17);
+const earL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.11, 6), shibaFur);
+earL.position.set(-0.08, 0.13, 0); earL.rotation.z = 0.22;
+const earR = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.11, 6), shibaFur);
+earR.position.set(0.08, 0.13, 0); earR.rotation.z = -0.22;
+const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), shibaDark);
+eyeL.position.set(-0.055, 0.03, 0.12);
+const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), shibaDark);
+eyeR.position.set(0.055, 0.03, 0.12);
+shibaHead.add(headMesh, snout, nose, earL, earR, eyeL, eyeR);
+
+const shibaTail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.18, 8), shibaFur);
+shibaTail.position.set(0, 0.34, -0.22);
+shibaTail.rotation.x = -0.7;
+
+[[-0.08, 0.14], [0.08, 0.14], [-0.08, -0.12], [0.08, -0.12]].forEach(([px, pz]) => {
+  const paw = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 8), shibaCream);
+  paw.position.set(px, 0.08, pz);
+  shibaGroup.add(paw);
+});
+shibaGroup.add(shibaBody, shibaChest, shibaHead, shibaTail);
+shibaGroup.position.set(-1.15, 0, -1.45);
+shibaGroup.rotation.y = 0.45;
+scene.add(shibaGroup);
+
+function createBambooCluster(x, z) {
+  const g = new THREE.Group();
+  const bambooMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  const leafMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide });
+  for (let i = 0; i < 4; i++) {
+    const h = 2.6 + i * 0.4;
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, h, 7), bambooMat);
+    stalk.position.set((i - 1.5) * 0.18, h / 2, (i % 2) * 0.15);
+    g.add(stalk);
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 6), leafMat);
+    leaf.position.set((i - 1.5) * 0.18, h - 0.15, (i % 2) * 0.15);
+    g.add(leaf);
+  }
+  g.position.set(x, 0, z);
+  return g;
+}
+scene.add(createBambooCluster(-3.8, -1.8));
+scene.add(createBambooCluster(3.8, -1.8));
+
 function createSakuraTree(x, z, scale, rotationY) {
   const treeGroup = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 2.4, 8), new THREE.MeshBasicMaterial({ color: 0x3d2b1f }));
@@ -365,13 +566,43 @@ function createSakuraTree(x, z, scale, rotationY) {
   treeGroup.position.set(x, 0, z); treeGroup.scale.setScalar(scale); treeGroup.rotation.y = rotationY;
   return treeGroup;
 }
-scene.add(createSakuraTree(-4.8, -3.4, 1.3, 0.2));
-scene.add(createSakuraTree(4.8, -3.4, 1.3, 2.1));
+scene.add(createSakuraTree(-4.8, -3.6, 1.3, 0.2));
+scene.add(createSakuraTree(4.8, -3.6, 1.3, 2.1));
 
-const petalCount = 45;
+const balloons = [];
+function createHotAirBalloon(x, y, z, color1, color2) {
+  const g = new THREE.Group();
+  const env = new THREE.Mesh(new THREE.SphereGeometry(1.4, 14, 12), new THREE.MeshBasicMaterial({ color: color1 }));
+  env.scale.set(1, 1.2, 1);
+  const stripe = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.14, 8, 16), new THREE.MeshBasicMaterial({ color: color2 }));
+  stripe.rotation.x = Math.PI / 2;
+  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.55), new THREE.MeshBasicMaterial({ color: 0x92400e }));
+  basket.position.y = -2.1;
+  g.add(env, stripe, basket);
+  g.position.set(x, y, z);
+  scene.add(g);
+  balloons.push({ group: g, baseY: y, speed: 0.25 + Math.random() * 0.2, phase: Math.random() * Math.PI * 2 });
+}
+createHotAirBalloon(-14, 11, -34, 0xf472b6, 0xfef08a);
+createHotAirBalloon(16, 13, -38, 0x38bdf8, 0xfbbf24);
+
+const birds = [];
+for (let i = 0; i < 6; i++) {
+  const bird = new THREE.Group();
+  const wingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const wL = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.14), wingMat);
+  wL.position.x = -0.22;
+  const wR = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.14), wingMat);
+  wR.position.x = 0.22;
+  bird.add(wL, wR);
+  scene.add(bird);
+  birds.push({ group: bird, wL, wR, radius: 14 + i * 2.2, height: 6.5 + (i % 3) * 1.4, angle: i * 1.05, speed: 0.22 + (i % 2) * 0.06 });
+}
+
+const petalCount = 55;
 const petalGroup = new THREE.Group();
-const petalGeo = new THREE.PlaneGeometry(0.035, 0.05);
-const petalMat = new THREE.MeshBasicMaterial({ color: 0xfbcfe8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+const petalGeo = new THREE.PlaneGeometry(0.038, 0.055);
+const petalMat = new THREE.MeshBasicMaterial({ color: 0xfbcfe8, side: THREE.DoubleSide, transparent: true, opacity: 0.88 });
 const petals = [];
 for (let i = 0; i < petalCount; i++) {
   const p = new THREE.Mesh(petalGeo, petalMat);
@@ -409,8 +640,8 @@ clipboard.position.set(0, 0.98, 0.22); clipboard.rotation.x = -0.45;
 const clipPaper = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.24), new THREE.MeshBasicMaterial({ color: 0xffffff })); clipPaper.position.set(0, 0, 0.012); clipboard.add(clipPaper);
 
 doctorGroup.add(leftLeg, rightLeg, torsoCoat, scrubChest, idBadge, stethoTube, doctorHead, doctorHair, mask, leftArm, rightArm, clipboard);
-doctorGroup.position.set(0.82, 0, -1.35);
-doctorGroup.rotation.y = -0.42;
+doctorGroup.position.set(0.95, 0, -1.40);
+doctorGroup.rotation.y = -0.45;
 scene.add(doctorGroup);
 
 // =========================================================================
@@ -443,7 +674,7 @@ function createFloatingLabel(text, bgColor, borderColor, textColor) {
 }
 
 // =========================================================================
-// SEATED CHAIR
+// SEATED CHAIR & REHABILITATION ZONE
 // =========================================================================
 const chairMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
 const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.06, 0.55), chairMat);
@@ -452,9 +683,7 @@ const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.65, 0.05), chairM
 chairBack.position.set(0, 0.78, -0.63);
 scene.add(chairSeat, chairBack);
 
-// =========================================================================
-// 1. OA-FRIENDLY ACTION DEMONSTRATION (LEFT SIDE: x = -0.18)
-// =========================================================================
+// 1. GUIDE LEG (LEFT SIDE)
 const demoHipPivot = new THREE.Group();
 demoHipPivot.position.set(-0.18, 0.48, -0.82);
 scene.add(demoHipPivot);
@@ -501,9 +730,7 @@ const demoLabel = createFloatingLabel("GUIDE LEG", "rgba(15,23,42,0.90)", "#38bd
 demoLabel.position.set(-0.18, 0.94, -0.42);
 scene.add(demoLabel);
 
-// =========================================================================
-// 2. USER'S LEG (RIGHT SIDE: x = +0.18, CONTROLLER = USER'S LEG)
-// =========================================================================
+// 2. YOUR LEG (RIGHT SIDE, CONTROLLER = USER'S LEG)
 const userHipPivot = new THREE.Group();
 userHipPivot.position.set(0.18, 0.48, -0.82);
 scene.add(userHipPivot);
@@ -536,9 +763,7 @@ const userLabel = createFloatingLabel("YOUR LEG", "rgba(15,23,42,0.90)", "#f59e0
 userLabel.position.set(0.18, 0.94, -0.42);
 scene.add(userLabel);
 
-// =========================================================================
 // TARGET ZONE
-// =========================================================================
 const targetGroup = new THREE.Group();
 targetGroup.position.set(0.18, 0.48, -0.82);
 scene.add(targetGroup);
@@ -636,12 +861,13 @@ controller.addEventListener('disconnected', () => {
 const userKneeWorldPos = new THREE.Vector3();
 
 // =========================================================================
-// OA-TAILORED BIOMECHANICAL CYCLE (12.5s Gentle Pace, ~24° Safe ROM)
+// OA-TAILORED BIOMECHANICAL CYCLE & LIVELY ANIMATION LOOP
 // =========================================================================
 const CYCLE_DURATION = 12.5;
 const MAX_FLEXION_RAD = 0.42;
 const clock = new THREE.Clock();
 let inTargetZonePrev = false;
+let holdCelebratedThisCycle = false;
 
 function renderScene() {
   const delta = clock.getDelta();
@@ -649,6 +875,28 @@ function renderScene() {
 
   doctorGroup.position.y = Math.sin(t * 1.8) * 0.008;
   doctorHead.rotation.x = Math.sin(t * 1.5) * 0.04;
+
+  shibaTail.rotation.z = Math.sin(t * (inTargetZonePrev ? 14 : 6)) * 0.45;
+  shibaHead.rotation.z = Math.sin(t * 2.2) * 0.08;
+
+  lanterns.forEach(l => {
+    l.group.rotation.z = Math.sin(t * 1.6 + l.phase) * 0.08;
+  });
+
+  balloons.forEach(b => {
+    b.group.position.y = b.baseY + Math.sin(t * 0.7 + b.phase) * 0.65;
+    b.group.position.x += b.speed * delta;
+    if (b.group.position.x > 26) b.group.position.x = -26;
+  });
+
+  birds.forEach(b => {
+    b.angle += b.speed * delta;
+    b.group.position.set(Math.cos(b.angle) * b.radius, b.height + Math.sin(t * 1.5 + b.angle) * 0.4, -18 + Math.sin(b.angle) * (b.radius * 0.6));
+    b.group.rotation.y = -b.angle;
+    const flap = Math.sin(t * 7 + b.angle * 3) * 0.45;
+    b.wL.rotation.z = flap;
+    b.wR.rotation.z = -flap;
+  });
 
   petals.forEach(p => {
     p.mesh.position.y -= p.speedY * delta;
@@ -674,6 +922,7 @@ function renderScene() {
     const p = cycleTime / 3.0;
     demoFlexionRad = -Math.sin(p * Math.PI * 0.5) * MAX_FLEXION_RAD;
     demoArrow.rotation.z = 0;
+    holdCelebratedThisCycle = false;
   } else if (cycleTime < 7.0) {
     demoFlexionRad = -MAX_FLEXION_RAD;
     isHoldPhase = true;
@@ -719,6 +968,10 @@ function renderScene() {
     barFill.scale.x = scale;
     barFill.position.x = -0.58 + (scale * 1.16) / 2;
     barFillMat.color.set(inTargetZone ? 0x10b981 : 0xf59e0b);
+    if (holdProgress > 0.96 && inTargetZone && !holdCelebratedThisCycle) {
+      playHoldCompleteCue();
+      holdCelebratedThisCycle = true;
+    }
   } else {
     barGroup.visible = false;
   }
@@ -731,6 +984,7 @@ function renderScene() {
       userKneeMat.color.set(0x10b981);
       userLegMat.color.set(0xd1fae5);
       hudMat.map = textureCorrect;
+      playCorrectChime();
     } else {
       targetBoxMat.color.set(0xf59e0b);
       targetGlowMat.color.set(0xf59e0b);
