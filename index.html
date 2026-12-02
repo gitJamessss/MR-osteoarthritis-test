@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>🌸 Osteoarthritis Rehabilitation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  body { margin: 0; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b132b; }
+  #overlay {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: 14px 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(180deg, rgba(8,13,26,0.72) 0%, rgba(8,13,26,0) 100%);
+    z-index: 10; pointer-events: none;
+  }
+  #overlay h1 {
+    margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.3px;
+    display: inline-flex; align-items: center; gap: 8px;
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.65));
+  }
+  #overlay h1 .title-text {
+    background: linear-gradient(90deg, #ff7eb3 0%, #ffd166 50%, #38bdf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  #sceneryBtn {
+    pointer-events: auto;
+    padding: 8px 14px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.45);
+    background: rgba(15, 23, 42, 0.78); color: #f8fafc;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    backdrop-filter: blur(6px); transition: transform 0.15s ease, background 0.15s ease;
+  }
+  #sceneryBtn:hover { background: rgba(30, 41, 59, 0.92); transform: scale(1.03); }
+  #debug {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    padding: 8px 14px; background: rgba(5,10,20,0.82);
+    color: #34d399; font-size: 11px; z-index: 10; white-space: pre-line; font-family: monospace;
+  }
+</style>
+</head>
+<body>
+<div id="overlay">
+  <h1><span>🌸</span><span class="title-text">Osteoarthritis Rehabilitation</span></h1>
+  <button id="sceneryBtn">🗻 Scenery: Mt. Fuji (8K)</button>
+</div>
+<div id="debug"></div>
+
+<script type="module">
+import * as THREE from "https://unpkg.com/three@0.165.0/build/three.module.js";
+import { VRButton } from "https://unpkg.com/three@0.165.0/examples/jsm/webxr/VRButton.js";
+
+const debugEl = document.getElementById('debug');
+const sceneryBtn = document.getElementById('sceneryBtn');
+function logDebug(msg) {
+  console.log(msg);
+  debugEl.textContent = msg;
+}
+
+logDebug("Secure context (HTTPS): " + window.isSecureContext);
+if (!window.isSecureContext) {
+  logDebug("WARNING: WebXR requires HTTPS or localhost.");
+}
+if (!('xr' in navigator)) {
+  logDebug("navigator.xr not found - use Quest Browser.");
+} else {
+  navigator.xr.isSessionSupported('immersive-vr')
+    .then(supported => logDebug("Meta Quest WebXR Ready: " + supported))
+    .catch(err => logDebug("XR support check error: " + err));
+}
+
+// =========================================================================
+// QUEST 3 NATIVE WEBGL2 CONFIGURATION (90 FPS)
+// =========================================================================
+const canvas = document.createElement('canvas');
+const gl = canvas.getContext('webgl2', {
+  xrCompatible: true,
+  antialias: false,
+  powerPreference: 'high-performance',
+  depth: true,
+  stencil: false
+});
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  context: gl,
+  antialias: false,
+  powerPreference: 'high-performance'
+});
+renderer.setPixelRatio(1);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  renderer.setAnimationLoop(null);
+  logDebug("GPU Context Lost - paused safely.");
+}, false);
+canvas.addEventListener('webglcontextrestored', () => {
+  logDebug("GPU Context Restored - resuming session.");
+  renderer.setAnimationLoop(renderScene);
+}, false);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 1.4, 0.3);
+
+// =========================================================================
+// LIGHTING
+// =========================================================================
+const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x334155, 1.35);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff7ed, 1.15);
+sunLight.position.set(-10, 25, 15);
+scene.add(sunLight);
+
+// =========================================================================
+// SCENERY 1: REAL 8K JAPAN MOUNT FUJI (LAKE KAWAGUCHI PANORAMA)
+// =========================================================================
+const fujiGroup = new THREE.Group();
+scene.add(fujiGroup);
+
+// Bright alpine sky dome behind the panorama
+function createAlpineSkyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#1d4ed8');
+  g.addColorStop(0.45, '#60a5fa');
+  g.addColorStop(0.75, '#bae6fd');
+  g.addColorStop(1.0, '#e0f2fe');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
+  return c;
+}
+const fujiSkyTex = new THREE.CanvasTexture(createAlpineSkyTexture());
+fujiSkyTex.colorSpace = THREE.SRGBColorSpace;
+const fujiSkyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(110, 24, 16),
+  new THREE.MeshBasicMaterial({ map: fujiSkyTex, side: THREE.BackSide })
+);
+fujiGroup.add(fujiSkyDome);
+
+// Real 8K Mount Fuji Lake Kawaguchi Photo Panorama (Wikimedia Commons, 12770x4127 -> 7680px 8K)
+const maxTexSize = renderer.capabilities.maxTextureSize || 4096;
+const targetWidth = Math.min(7680, maxTexSize);
+const FUJI_8K_URL = `https://commons.wikimedia.org/wiki/Special:FilePath/Lake_Kawaguchi_Panorama.jpg?width=${targetWidth}`;
+
+const fujiPanoMat = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
+  side: THREE.BackSide
+});
+const fujiPanoCylinder = new THREE.Mesh(
+  new THREE.CylinderGeometry(82, 82, 52, 64, 1, true),
+  fujiPanoMat
+);
+fujiPanoCylinder.position.set(0, 14, 0);
+// Rotate so Mount Fuji peak sits directly in front of the seated user
+fujiPanoCylinder.rotation.y = Math.PI * 0.55;
+fujiGroup.add(fujiPanoCylinder);
+
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+texLoader.load(
+  FUJI_8K_URL,
+  (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    fujiPanoMat.map = tex;
+    fujiPanoMat.needsUpdate = true;
+    logDebug(`Loaded real Mount Fuji panorama (${targetWidth}px)`);
+  },
+  undefined,
+  () => {
+    logDebug("Offline or blocked image: showing alpine sky fallback.");
+  }
+);
+
+// Calm Lake Kawaguchi water surface
+const lakeWater = new THREE.Mesh(
+  new THREE.PlaneGeometry(160, 100),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+);
+lakeWater.rotation.x = -Math.PI / 2;
+lakeWater.position.set(0, -0.08, -32);
+fujiGroup.add(lakeWater);
+
+// =========================================================================
+// SCENERY 2: TOKYO SAKURA SUMIDA PARK (ORIGINAL TWILIGHT SCENE)
+// =========================================================================
+const tokyoGroup = new THREE.Group();
+tokyoGroup.visible = false;
+scene.add(tokyoGroup);
+
+function createTokyoSakura4KSkybox() {
+  const w = 4096, h = 2048;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, '#0a1128');
+  grad.addColorStop(0.32, '#1e2448');
+  grad.addColorStop(0.52, '#483d6a');
+  grad.addColorStop(0.66, '#8b5a83');
+  grad.addColorStop(0.74, '#d87093');
+  grad.addColorStop(0.80, '#f9a8d4');
+  grad.addColorStop(0.84, '#fed7aa');
+  grad.addColorStop(0.88, '#1e293b');
+  grad.addColorStop(1.0, '#09111e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  for (let i = 0; i < 220; i++) {
+    const sx = Math.random() * w;
+    const sy = Math.random() * (h * 0.45);
+    const r = Math.random() * 2.0;
+    ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  const horizonY = h * 0.78;
+  const skytreeX = w * 0.72;
+  const skytreeBaseY = horizonY;
+  const skytreeTotalH = 750;
+  const baseW = 120, neckW = 28;
+
+  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 4;
+  ctx.fillStyle = 'rgba(241,245,249,0.92)';
+  ctx.beginPath();
+  ctx.moveTo(skytreeX - baseW / 2, skytreeBaseY);
+  ctx.lineTo(skytreeX - neckW / 2, skytreeBaseY - skytreeTotalH * 0.85);
+  ctx.lineTo(skytreeX + neckW / 2, skytreeBaseY - skytreeTotalH * 0.85);
+  ctx.lineTo(skytreeX + baseW / 2, skytreeBaseY);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  const riverGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+  riverGrad.addColorStop(0.0, '#1a233a');
+  riverGrad.addColorStop(0.5, '#2e1d3b');
+  riverGrad.addColorStop(1.0, '#0b1329');
+  ctx.fillStyle = riverGrad;
+  ctx.fillRect(0, horizonY, w, h - horizonY);
+
+  return c;
+}
+
+const skyTexture = new THREE.CanvasTexture(createTokyoSakura4KSkybox());
+skyTexture.colorSpace = THREE.SRGBColorSpace;
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(85, 32, 24),
+  new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide })
+);
+tokyoGroup.add(skyDome);
+
+function createRiverTexture() {
+  const s = 512;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#101a2e'; ctx.fillRect(0, 0, s, s);
+  for (let i = 0; i < 350; i++) {
+    const y = Math.random() * s;
+    const len = 30 + Math.random() * 80;
+    const x = Math.random() * s;
+    ctx.strokeStyle = Math.random() > 0.45 ? 'rgba(244, 114, 182, 0.22)' : 'rgba(125, 211, 252, 0.16)';
+    ctx.lineWidth = 1 + Math.random() * 2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
+  }
+  return c;
+}
+const riverTexture = new THREE.CanvasTexture(createRiverTexture());
+riverTexture.wrapS = riverTexture.wrapT = THREE.RepeatWrapping;
+riverTexture.repeat.set(6, 6);
+const river = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 50),
+  new THREE.MeshBasicMaterial({ map: riverTexture, transparent: true, opacity: 0.95 })
+);
+river.rotation.x = -Math.PI / 2;
+river.position.set(0, -0.06, -18);
+tokyoGroup.add(river);
+
+// Scenery Toggle Button
+let isFujiScenery = true;
+sceneryBtn.addEventListener('click', () => {
+  isFujiScenery = !isFujiScenery;
+  fujiGroup.visible = isFujiScenery;
+  tokyoGroup.visible = !isFujiScenery;
+  sceneryBtn.textContent = isFujiScenery ? "🗻 Scenery: Mt. Fuji (8K)" : "🌸 Scenery: Tokyo Park";
+});
+
+// =========================================================================
+// SHARED FOREGROUND: WOODEN VIEWING DECK, RAILING, SAKURA & PETALS
+// =========================================================================
+function createJapaneseParkDeckTexture() {
+  const s = 512;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7c5c43'; ctx.fillRect(0, 0, s, s);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.1)';
+  for (let i = 0; i < 1500; i++) {
+    ctx.fillRect(Math.random() * s, Math.random() * s, Math.random() * 40 + 10, 1.5);
+  }
+  ctx.strokeStyle = '#4a3322'; ctx.lineWidth = 3;
+  for (let y = 0; y <= s; y += 48) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke();
+  }
+  for (let p = 0; p < 70; p++) {
+    const px = Math.random() * s, py = Math.random() * s;
+    ctx.fillStyle = '#fbcfe8';
+    ctx.beginPath(); ctx.ellipse(px, py, 4, 2.5, Math.random() * Math.PI, 0, Math.PI * 2); ctx.fill();
+  }
+  return c;
+}
+
+const deckTexture = new THREE.CanvasTexture(createJapaneseParkDeckTexture());
+deckTexture.wrapS = deckTexture.wrapT = THREE.RepeatWrapping;
+deckTexture.repeat.set(5, 5);
+
+const parkDeck = new THREE.Mesh(
+  new THREE.BoxGeometry(16, 0.35, 10),
+  new THREE.MeshBasicMaterial({ map: deckTexture })
+);
+parkDeck.position.set(0, -0.18, -1.5);
+scene.add(parkDeck);
+
+const woodRailingMat = new THREE.MeshBasicMaterial({ color: 0x4a2e18 });
+const railingGroup = new THREE.Group();
+const topBar = new THREE.Mesh(new THREE.BoxGeometry(15.8, 0.08, 0.12), woodRailingMat);
+topBar.position.set(0, 0.95, -6.35);
+railingGroup.add(topBar);
+const midBar = new THREE.Mesh(new THREE.BoxGeometry(15.8, 0.06, 0.08), woodRailingMat);
+midBar.position.set(0, 0.5, -6.35);
+railingGroup.add(midBar);
+for (let rx = -7.6; rx <= 7.6; rx += 0.45) {
+  const slat = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.9, 0.045), woodRailingMat);
+  slat.position.set(rx, 0.48, -6.35);
+  railingGroup.add(slat);
+}
+scene.add(railingGroup);
+
+function createSakuraTree(x, z, scale, rotationY) {
+  const treeGroup = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 2.4, 8), new THREE.MeshBasicMaterial({ color: 0x3d2b1f }));
+  trunk.position.y = 1.2;
+  treeGroup.add(trunk);
+
+  const sakuraMat1 = new THREE.MeshBasicMaterial({ color: 0xfbcfe8, side: THREE.DoubleSide });
+  const sakuraMat2 = new THREE.MeshBasicMaterial({ color: 0xf472b6, side: THREE.DoubleSide });
+  const sakuraWhite = new THREE.MeshBasicMaterial({ color: 0xfff1f2 });
+
+  [[0, 2.8, 0, 0.95, sakuraMat1], [-0.7, 2.5, 0.4, 0.75, sakuraMat2], [0.8, 2.6, -0.3, 0.80, sakuraMat1], [0.3, 2.4, 0.8, 0.70, sakuraWhite]].forEach(([cx, cy, cz, radius, mat]) => {
+    const cluster = new THREE.Mesh(new THREE.DodecahedronGeometry(radius, 1), mat);
+    cluster.position.set(cx, cy, cz); cluster.scale.set(1.15, 0.9, 1.1);
+    treeGroup.add(cluster);
+  });
+  treeGroup.position.set(x, 0, z); treeGroup.scale.setScalar(scale); treeGroup.rotation.y = rotationY;
+  return treeGroup;
+}
+scene.add(createSakuraTree(-4.8, -3.4, 1.3, 0.2));
+scene.add(createSakuraTree(4.8, -3.4, 1.3, 2.1));
+
+const petalCount = 45;
+const petalGroup = new THREE.Group();
+const petalGeo = new THREE.PlaneGeometry(0.035, 0.05);
+const petalMat = new THREE.MeshBasicMaterial({ color: 0xfbcfe8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+const petals = [];
+for (let i = 0; i < petalCount; i++) {
+  const p = new THREE.Mesh(petalGeo, petalMat);
+  p.position.set((Math.random() - 0.5) * 12, Math.random() * 4.5 + 0.3, (Math.random() - 0.5) * 8 - 2.5);
+  petalGroup.add(p);
+  petals.push({ mesh: p, speedY: 0.25 + Math.random() * 0.35, speedX: 0.15 + Math.random() * 0.25, rotSpeed: (Math.random() - 0.5) * 2.0 });
+}
+scene.add(petalGroup);
+
+// Attending Physician (Dr. Tanaka)
+const doctorGroup = new THREE.Group();
+const coatMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+const scrubMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
+const skinMat = new THREE.MeshBasicMaterial({ color: 0xfcd34d });
+const hairMat = new THREE.MeshBasicMaterial({ color: 0x1f2937 });
+
+const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.06, 0.72, 8), scrubMat); leftLeg.position.set(-0.1, 0.36, 0);
+const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.06, 0.72, 8), scrubMat); rightLeg.position.set(0.1, 0.36, 0);
+const torsoCoat = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.65, 10), coatMat); torsoCoat.position.set(0, 0.95, 0);
+const scrubChest = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.32, 8), scrubMat); scrubChest.position.set(0, 1.12, 0.04);
+const idBadge = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.01), new THREE.MeshBasicMaterial({ color: 0x3b82f6 })); idBadge.position.set(-0.1, 1.15, 0.18);
+
+const stethoTube = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 12, Math.PI), new THREE.MeshBasicMaterial({ color: 0x475569 }));
+stethoTube.rotation.x = Math.PI / 2.2; stethoTube.position.set(0, 1.22, 0.06);
+
+const doctorHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), skinMat); doctorHead.position.set(0, 1.40, 0);
+const doctorHair = new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 12), hairMat); doctorHair.position.set(0, 1.43, -0.015);
+const mask = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.05), new THREE.MeshBasicMaterial({ color: 0xbae6fd })); mask.position.set(0, 1.36, 0.09);
+
+const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.42, 6), coatMat); leftArm.position.set(-0.21, 0.98, 0.06); leftArm.rotation.set(0.7, 0, 0.35);
+const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.42, 6), coatMat); rightArm.position.set(0.21, 0.98, 0.06); rightArm.rotation.set(0.7, 0, -0.35);
+
+const clipboard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.30, 0.018), new THREE.MeshBasicMaterial({ color: 0x78350f }));
+clipboard.position.set(0, 0.98, 0.22); clipboard.rotation.x = -0.45;
+const clipPaper = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.24), new THREE.MeshBasicMaterial({ color: 0xffffff })); clipPaper.position.set(0, 0, 0.012); clipboard.add(clipPaper);
+
+doctorGroup.add(leftLeg, rightLeg, torsoCoat, scrubChest, idBadge, stethoTube, doctorHead, doctorHair, mask, leftArm, rightArm, clipboard);
+doctorGroup.position.set(0.82, 0, -1.35);
+doctorGroup.rotation.y = -0.42;
+scene.add(doctorGroup);
+
+// =========================================================================
+// CLINICAL FLOATING LABELS ("GUIDE LEG" / "YOUR LEG")
+// =========================================================================
+function createFloatingLabel(text, bgColor, borderColor, textColor) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 76;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bgColor;
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 60, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = textColor;
+  ctx.font = '600 28px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 39);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(0.28, 0.085),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true })
+  );
+}
+
+// =========================================================================
+// SEATED CHAIR
+// =========================================================================
+const chairMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.06, 0.55), chairMat);
+chairSeat.position.set(0, 0.45, -0.9);
+const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.65, 0.05), chairMat);
+chairBack.position.set(0, 0.78, -0.63);
+scene.add(chairSeat, chairBack);
+
+// =========================================================================
+// 1. OA-FRIENDLY ACTION DEMONSTRATION (LEFT SIDE: x = -0.18)
+// =========================================================================
+const demoHipPivot = new THREE.Group();
+demoHipPivot.position.set(-0.18, 0.48, -0.82);
+scene.add(demoHipPivot);
+
+const demoThighMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78 });
+const demoKneeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+const demoFootMat = new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.85 });
+
+const demoThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.052, 0.40, 12), demoThighMat);
+demoThigh.rotation.x = Math.PI / 2;
+demoThigh.position.set(0, 0, 0.20);
+demoHipPivot.add(demoThigh);
+
+const demoKneeJoint = new THREE.Group();
+demoKneeJoint.position.set(0, 0, 0.40);
+demoHipPivot.add(demoKneeJoint);
+
+const demoKneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), demoKneeMat);
+demoKneeJoint.add(demoKneeCap);
+
+const demoLowerLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 0.40, 10), demoThighMat);
+demoLowerLeg.position.set(0, -0.20, 0);
+demoKneeJoint.add(demoLowerLeg);
+
+const demoFoot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.18), demoFootMat);
+demoFoot.position.set(0, -0.42, 0.05);
+demoKneeJoint.add(demoFoot);
+
+const demoRail = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.006, 0.006, 0.24, 8),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+);
+demoRail.position.set(-0.32, 0.58, -0.42);
+scene.add(demoRail);
+
+const demoArrow = new THREE.Mesh(
+  new THREE.ConeGeometry(0.03, 0.065, 10),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+);
+demoArrow.position.set(-0.32, 0.58, -0.42);
+scene.add(demoArrow);
+
+const demoLabel = createFloatingLabel("GUIDE LEG", "rgba(15,23,42,0.90)", "#38bdf8", "#e0f2fe");
+demoLabel.position.set(-0.18, 0.94, -0.42);
+scene.add(demoLabel);
+
+// =========================================================================
+// 2. USER'S LEG (RIGHT SIDE: x = +0.18, CONTROLLER = USER'S LEG)
+// =========================================================================
+const userHipPivot = new THREE.Group();
+userHipPivot.position.set(0.18, 0.48, -0.82);
+scene.add(userHipPivot);
+
+const userLegMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+const userKneeMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+const userFootMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+
+const userThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.054, 0.40, 12), userLegMat);
+userThigh.rotation.x = Math.PI / 2;
+userThigh.position.set(0, 0, 0.20);
+userHipPivot.add(userThigh);
+
+const userKneeJoint = new THREE.Group();
+userKneeJoint.position.set(0, 0, 0.40);
+userHipPivot.add(userKneeJoint);
+
+const userKneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.065, 14, 14), userKneeMat);
+userKneeJoint.add(userKneeCap);
+
+const userLowerLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.042, 0.40, 10), userLegMat);
+userLowerLeg.position.set(0, -0.20, 0);
+userKneeJoint.add(userLowerLeg);
+
+const userFoot = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.18), userFootMat);
+userFoot.position.set(0, -0.42, 0.05);
+userKneeJoint.add(userFoot);
+
+const userLabel = createFloatingLabel("YOUR LEG", "rgba(15,23,42,0.90)", "#f59e0b", "#fef3c7");
+userLabel.position.set(0.18, 0.94, -0.42);
+scene.add(userLabel);
+
+// =========================================================================
+// TARGET ZONE
+// =========================================================================
+const targetGroup = new THREE.Group();
+targetGroup.position.set(0.18, 0.48, -0.82);
+scene.add(targetGroup);
+
+const targetBoxGeo = new THREE.BoxGeometry(0.22, 0.15, 0.46);
+const targetBoxMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, wireframe: true });
+const targetBox = new THREE.Mesh(targetBoxGeo, targetBoxMat);
+targetBox.position.set(0, 0.04, 0.22);
+targetGroup.add(targetBox);
+
+const targetGlowMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.20 });
+const targetGlow = new THREE.Mesh(targetBoxGeo, targetGlowMat);
+targetGlow.position.copy(targetBox.position);
+targetGroup.add(targetGlow);
+
+// =========================================================================
+// PROFESSIONAL CLINICAL STATUS CARD + 3D ISOMETRIC HOLD BAR
+// =========================================================================
+const barGroup = new THREE.Group();
+barGroup.position.set(0, 1.58, -1.95);
+scene.add(barGroup);
+
+const barTrack = new THREE.Mesh(
+  new THREE.BoxGeometry(1.16, 0.044, 0.01),
+  new THREE.MeshBasicMaterial({ color: 0x334155 })
+);
+barGroup.add(barTrack);
+
+const barFillMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+const barFill = new THREE.Mesh(
+  new THREE.BoxGeometry(1.16, 0.040, 0.012),
+  barFillMat
+);
+barFill.position.set(-0.58, 0, 0.002);
+barGroup.add(barFill);
+barGroup.visible = false;
+
+function renderClinicalStatusCard(isCorrect) {
+  const c = document.createElement('canvas');
+  c.width = 640; c.height = 200;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+  ctx.strokeStyle = isCorrect ? '#10b981' : '#f59e0b';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.roundRect(12, 12, 616, 176, 22);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = isCorrect ? '#10b981' : '#f59e0b';
+  ctx.beginPath();
+  ctx.roundRect(12, 12, 616, 12, [22, 22, 0, 0]);
+  ctx.fill();
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 18px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText("HIP OA REHABILITATION  •  ALIGNMENT STATUS", 320, 56);
+
+  const statusText = isCorrect ? "✓  CORRECT ALIGNMENT" : "●  MOVE LEG TO TARGET";
+  ctx.fillStyle = isCorrect ? '#34d399' : '#fbbf24';
+  ctx.font = 'bold 42px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillText(statusText, 320, 122);
+
+  return c;
+}
+
+const textureIncorrect = new THREE.CanvasTexture(renderClinicalStatusCard(false));
+const textureCorrect = new THREE.CanvasTexture(renderClinicalStatusCard(true));
+textureIncorrect.colorSpace = THREE.SRGBColorSpace;
+textureCorrect.colorSpace = THREE.SRGBColorSpace;
+
+const hudMat = new THREE.MeshBasicMaterial({ map: textureIncorrect, transparent: true });
+const hudPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.32, 0.41), hudMat);
+hudPanel.position.set(0, 1.88, -1.95);
+scene.add(hudPanel);
+
+// =========================================================================
+// CONTROLLER LINKING (CONTROLLER = USER'S LEG)
+// =========================================================================
+let controllerConnected = false;
+const controller = renderer.xr.getController(0);
+scene.add(controller);
+controller.addEventListener('connected', (e) => {
+  controllerConnected = true;
+  logDebug("Controller Linked (= Your Leg): " + (e.data.handedness || "hand"));
+});
+controller.addEventListener('disconnected', () => {
+  controllerConnected = false;
+  logDebug("Controller Disconnected");
+});
+
+const userKneeWorldPos = new THREE.Vector3();
+
+// =========================================================================
+// OA-TAILORED BIOMECHANICAL CYCLE (12.5s Gentle Pace, ~24° Safe ROM)
+// =========================================================================
+const CYCLE_DURATION = 12.5;
+const MAX_FLEXION_RAD = 0.42;
+const clock = new THREE.Clock();
+let inTargetZonePrev = false;
+
+function renderScene() {
+  const delta = clock.getDelta();
+  const t = clock.getElapsedTime();
+
+  doctorGroup.position.y = Math.sin(t * 1.8) * 0.008;
+  doctorHead.rotation.x = Math.sin(t * 1.5) * 0.04;
+
+  petals.forEach(p => {
+    p.mesh.position.y -= p.speedY * delta;
+    p.mesh.position.x += p.speedX * delta;
+    p.mesh.rotation.x += p.rotSpeed * delta;
+    if (p.mesh.position.y < 0) {
+      p.mesh.position.y = 4.2;
+      p.mesh.position.x = (Math.random() - 0.5) * 12;
+      p.mesh.position.z = (Math.random() - 0.5) * 8 - 2.5;
+    }
+  });
+
+  if (!isFujiScenery) {
+    riverTexture.offset.x = (t * 0.012) % 1.0;
+  }
+
+  const cycleTime = t % CYCLE_DURATION;
+  let demoFlexionRad = 0;
+  let isHoldPhase = false;
+  let holdProgress = 0;
+
+  if (cycleTime < 3.0) {
+    const p = cycleTime / 3.0;
+    demoFlexionRad = -Math.sin(p * Math.PI * 0.5) * MAX_FLEXION_RAD;
+    demoArrow.rotation.z = 0;
+  } else if (cycleTime < 7.0) {
+    demoFlexionRad = -MAX_FLEXION_RAD;
+    isHoldPhase = true;
+    holdProgress = (cycleTime - 3.0) / 4.0;
+    demoArrow.rotation.z = 0;
+  } else if (cycleTime < 10.0) {
+    const p = (cycleTime - 7.0) / 3.0;
+    demoFlexionRad = -MAX_FLEXION_RAD * Math.cos(p * Math.PI * 0.5);
+    demoArrow.rotation.z = Math.PI;
+  } else {
+    demoFlexionRad = 0;
+    demoArrow.rotation.z = 0;
+  }
+
+  demoHipPivot.rotation.x = demoFlexionRad;
+  demoKneeJoint.rotation.x = -demoFlexionRad;
+
+  const targetOffsetY = 0.03 - demoFlexionRad * 0.36;
+  demoArrow.position.y = 0.48 + targetOffsetY;
+
+  targetBox.position.y = targetOffsetY;
+  targetGlow.position.copy(targetBox.position);
+
+  if (controllerConnected) {
+    const relY = controller.position.y - userHipPivot.position.y;
+    const sinAngle = Math.max(-0.12, Math.min(0.75, relY / 0.40));
+    const userFlexionRad = -Math.asin(sinAngle);
+    userHipPivot.rotation.x = userFlexionRad;
+    userKneeJoint.rotation.x = -userFlexionRad;
+  } else {
+    userHipPivot.rotation.x = 0;
+    userKneeJoint.rotation.x = 0;
+  }
+
+  userKneeCap.getWorldPosition(userKneeWorldPos);
+  const targetWorldY = targetGroup.position.y + targetBox.position.y;
+  const dy = Math.abs(userKneeWorldPos.y - targetWorldY);
+  const inTargetZone = controllerConnected && dy < 0.095;
+
+  if (isHoldPhase) {
+    barGroup.visible = true;
+    const scale = Math.max(0.001, Math.min(1.0, holdProgress));
+    barFill.scale.x = scale;
+    barFill.position.x = -0.58 + (scale * 1.16) / 2;
+    barFillMat.color.set(inTargetZone ? 0x10b981 : 0xf59e0b);
+  } else {
+    barGroup.visible = false;
+  }
+
+  if (inTargetZone !== inTargetZonePrev) {
+    if (inTargetZone) {
+      targetBoxMat.color.set(0x10b981);
+      targetGlowMat.color.set(0x10b981);
+      targetGlowMat.opacity = 0.42;
+      userKneeMat.color.set(0x10b981);
+      userLegMat.color.set(0xd1fae5);
+      hudMat.map = textureCorrect;
+    } else {
+      targetBoxMat.color.set(0xf59e0b);
+      targetGlowMat.color.set(0xf59e0b);
+      targetGlowMat.opacity = 0.20;
+      userKneeMat.color.set(0xf59e0b);
+      userLegMat.color.set(0xf8fafc);
+      hudMat.map = textureIncorrect;
+    }
+    inTargetZonePrev = inTargetZone;
+  }
+
+  renderer.render(scene, camera);
+}
+
+renderer.setAnimationLoop(renderScene);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
